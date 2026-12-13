@@ -49,7 +49,7 @@ jobs:
       NODE_RUNTIME_REPO: fellow99/aosp-node-runtime
       # runtime.lock.json 必须来自 active=26.13.0 的提交（origin/main@290c14d0）
       NODE_RUNTIME_REF: 290c14d0ba09945687bfde1ecfd4008826203c9e
-      DSH_HARNESS_REF: dsh-v0.2.2-rc.3
+      DSH_HARNESS_REF: dsh-v0.3.0-rc.1
       DSH_MARKET_REF: v1.73.19
       PNPM_VERSION: '11.28.5'        # 对齐 deepseek-harness packageManager
       EXPECTED_ENGINE_NODE: '26.13.0' # 引擎配对：node-runtime 26.13.0 ↔ node-pty 26.13.0
