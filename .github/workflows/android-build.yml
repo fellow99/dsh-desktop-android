@@ -5,7 +5,7 @@
 #
 # 三件套在云端现做（二进制不入库，docs/000-工程规划.md §13）：
 #   ① 引擎：aosp-node-runtime Release 归档（sha256 对账）→ 八项 ELF 门禁 → 投放 jniLibs
-#   ② 载荷：deepseek-harness @ dsh-v0.3.0-rc.2（pnpm）+ dsh-market @ 4c6728e（npm）
+#   ② 载荷：deepseek-harness @ dsh-v0.3.0-rc.5（pnpm）+ dsh-market @ v1.88.11（npm）
 #      → assemble-payload --deploy --apply → package-payload
 #   ③ APK：tag 触发 :app:assembleFullRelease（正式签名，版本从 tag 注入）；
 #          workflow_dispatch 彩排回落 :app:assembleFullDebug（AGP debug 签名）。
@@ -49,8 +49,8 @@ jobs:
       NODE_RUNTIME_REPO: fellow99/aosp-node-runtime
       # runtime.lock.json 必须来自 active=26.13.0 的提交（origin/main@290c14d0）
       NODE_RUNTIME_REF: 290c14d0ba09945687bfde1ecfd4008826203c9e
-      DSH_HARNESS_REF: dsh-v0.3.0-rc.2
-      DSH_MARKET_REF: 4c6728e
+      DSH_HARNESS_REF: dsh-v0.3.0-rc.5
+      DSH_MARKET_REF: v1.88.11
       PNPM_VERSION: '11.28.5'        # 对齐 deepseek-harness packageManager
       EXPECTED_ENGINE_NODE: '26.13.0' # 引擎配对：node-runtime 26.13.0 ↔ node-pty 26.13.0
       # release 签名证书指纹（非密文，公开可对账；keystore 本体不入库）
