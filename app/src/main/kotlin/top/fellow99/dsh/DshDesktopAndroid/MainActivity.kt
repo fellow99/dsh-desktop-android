@@ -8,6 +8,7 @@ import top.fellow99.dsh.DshDesktopAndroid.host.HostCapabilities
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import top.fellow99.dsh.DshDesktopAndroid.runtime.DshRuntime
 import top.fellow99.dsh.DshDesktopAndroid.ui.WebShellView
 
@@ -25,6 +26,7 @@ class MainActivity : Activity() {
         setContentView(shell)
         // 113-system-back：内容不占用系统顶部状态栏/底部导航区；全面屏（挖孔/手势条）同步适配安全区。
         installSystemBarInsets()
+        applyImmersiveStatusBar()
 
         DshRuntime.setListener { phase, url ->
             when (phase) {
@@ -115,6 +117,28 @@ class MainActivity : Activity() {
             insets
         }
         shell.requestApplyInsets()
+    }
+
+    /**
+     * issue #1：官方登录页/状态栏反馈 —— 状态栏自动隐藏（沉浸式）。
+     * API 30+ 用 WindowInsetsController 隐藏 statusBars 并设为滑动临时唤出；
+     * API 26–29 用 SYSTEM_UI_FLAG_FULLSCREEN | IMMERSIVE_STICKY。焦点恢复时重新应用。
+     */
+    private fun applyImmersiveStatusBar() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val controller = window.insetsController ?: return
+            controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsets.Type.statusBars())
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersiveStatusBar()
     }
 
     @Deprecated("Deprecated in Java")

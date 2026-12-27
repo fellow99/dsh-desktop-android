@@ -41,6 +41,14 @@ class WebShellView(context: Context) : FrameLayout(context) {
     private var lastUrl: String? = null
     private var historyCleared = false
 
+    /**
+     * 隐藏的弹窗承载 WebView：上游登录流程用 `window.open('about:blank','_blank')` 预开标签页，
+     * 再把授权页导航过去（Web 客户端 BrowserLogin）。Android WebView 必须由 onCreateWindow
+     * 交回一个 WebView，window.open 才返回可用的 Window 对象；真正的外部页面在这里拦下并交
+     * 系统浏览器打开（授权/回调在系统浏览器完成，Host 的 /oauth/callback 监听 127.0.0.1）。
+     */
+    private var popupHelper: WebView? = null
+
     private val loadingStatus: TextView
     private val loadingOverlay: LinearLayout
     private val errorText: TextView
@@ -117,6 +125,9 @@ class WebShellView(context: Context) : FrameLayout(context) {
         wv.settings.allowContentAccess = false
         wv.settings.cacheMode = WebSettings.LOAD_DEFAULT
         wv.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        // 官方账号登录依赖 window.open 预开标签页；不支持多窗口时该调用返回 null，授权页无法打开。
+        wv.settings.setSupportMultipleWindows(true)
+        wv.settings.javaScriptCanOpenWindowsAutomatically = true
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
         wv.setBackgroundColor(Color.parseColor("#0F1115"))
@@ -156,7 +167,11 @@ class WebShellView(context: Context) : FrameLayout(context) {
         }
         wv.webChromeClient = object : WebChromeClient() {
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
-                return false // 不开新窗口
+                return createPopupHelper(resultMsg)
+            }
+
+            override fun onCloseWindow(window: WebView) {
+                destroyPopupHelper(window)
             }
         }
         wv.setDownloadListener { url, _, _, _, _ ->
@@ -169,16 +184,78 @@ class WebShellView(context: Context) : FrameLayout(context) {
         return wv
     }
 
+    /**
+     * window.open 的真实承载：隐藏 1x1 WebView，供 JS 的 popup.location.replace 触发导航，
+     * 我们在 shouldOverrideUrlLoading 里把外部授权页/外链交给系统浏览器，避免 WebView 内黑屏。
+     */
+    private fun createPopupHelper(resultMsg: android.os.Message): Boolean {
+        destroyPopupHelper(null)
+        val popup = WebView(context)
+        popup.settings.javaScriptEnabled = true
+        popup.settings.domStorageEnabled = true
+        popup.settings.allowFileAccess = false
+        popup.settings.allowContentAccess = false
+        popup.settings.setSupportMultipleWindows(false)
+        popup.alpha = 0f
+        popup.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val uri = request.url ?: return false
+                if (uri.scheme == "about") return false
+                // 授权在系统浏览器内完成，弹窗壳不再需要：立即回收，避免隐藏 WebView 残留吞掉返回键。
+                openInSystemBrowser(uri, "popup")
+                popup.post { destroyPopupHelper(popup) }
+                return true
+            }
+        }
+        popup.webChromeClient = object : WebChromeClient() {
+            override fun onCloseWindow(window: WebView) {
+                destroyPopupHelper(window)
+            }
+        }
+        addView(popup, LayoutParams(1, 1))
+        popupHelper = popup
+        val transport = resultMsg.obj as? WebView.WebViewTransport
+        if (transport == null) {
+            destroyPopupHelper(popup)
+            return false
+        }
+        transport.webView = popup
+        resultMsg.sendToTarget()
+        return true
+    }
+
+    private fun destroyPopupHelper(target: WebView?) {
+        val current = popupHelper ?: return
+        if (target != null && target !== current) return
+        popupHelper = null
+        try {
+            removeView(current)
+        } catch (error: Throwable) {
+            AppLog.line("warn", "webview", "popup remove failed: ${error.javaClass.simpleName}: ${error.message}")
+        }
+        try {
+            current.destroy()
+        } catch (error: Throwable) {
+            AppLog.line("warn", "webview", "popup destroy failed: ${error.javaClass.simpleName}: ${error.message}")
+        }
+    }
+
+    private fun openInSystemBrowser(uri: Uri, source: String): Boolean {
+        return try {
+            AppLog.line("info", "webview", "$source external → system browser ${uri.scheme}://${uri.host}${uri.path}")
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (error: Throwable) {
+            AppLog.line("error", "webview", "$source external open failed: ${error.javaClass.simpleName}: ${error.message}")
+            false
+        }
+    }
+
     private fun isAllowed(uri: Uri): Boolean {
         if (uri.scheme == "about" && uri.toString() == "about:blank") return true
         if (uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost") && uri.port == originPort) return true
         // 其它一律交系统浏览器（导航围栏，§6.3）
-        return try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            true
-        } catch (_: Throwable) {
-            false
-        }
+        return openInSystemBrowser(uri, "main")
     }
 
     fun showLoading(text: String) {
@@ -242,6 +319,10 @@ class WebShellView(context: Context) : FrameLayout(context) {
      * （不退出应用，见 specs/113-system-back FR-113-2/4）。
      */
     fun handleSystemBack() {
+        if (popupHelper != null) {
+            destroyPopupHelper(null)
+            return
+        }
         val wv = webView ?: return
         wv.evaluateJavascript(
             "(window.__dshSystemBack ? window.__dshSystemBack() : false)",
@@ -270,6 +351,7 @@ class WebShellView(context: Context) : FrameLayout(context) {
     }
 
     fun onDestroy() {
+        destroyPopupHelper(null)
         CookieManager.getInstance().flush()
         webView?.destroy()
         webView = null
