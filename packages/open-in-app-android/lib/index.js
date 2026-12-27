@@ -188,26 +188,15 @@ export function apply(ctx, config = {}) {
       throw new Error(`open-in-app: ${key} must be a number in [1, 600000]`)
     }
   }
-  const connection = ctx.connection
-  if (connection === undefined || typeof connection.requestRejection !== 'function') {
-    throw new Error('open-in-app: ctx.connection.requestRejection is required (the connection capability provides it)')
-  }
-  const rejected = (req, res) => {
-    const rejection = connection.requestRejection(req)
-    if (rejection === undefined) return false
-    res.statusCode = rejection
-    res.end()
-    return true
-  }
 
   ctx.effect(
     () =>
       ctx.webServer.register({
         kind: 'exact',
+        auth: 'required',
         path: OPEN_IN_APP_APPS_PATH,
         handler: (req, res) => {
-          if (rejected(req, res)) return
-          if (req.method !== 'GET') {
+                if (req.method !== 'GET') {
             methodNotAllowed(res, 'GET')
             return
           }
@@ -221,10 +210,10 @@ export function apply(ctx, config = {}) {
     () =>
       ctx.webServer.register({
         kind: 'prefix',
+        auth: 'required',
         path: OPEN_IN_APP_ICON_PREFIX_PATH,
         handler: (req, res) => {
-          if (rejected(req, res)) return
-          if (req.method !== 'GET') {
+                if (req.method !== 'GET') {
             methodNotAllowed(res, 'GET')
             return
           }
@@ -240,10 +229,10 @@ export function apply(ctx, config = {}) {
     () =>
       ctx.webServer.register({
         kind: 'exact',
+        auth: 'required',
         path: OPEN_IN_APP_OPEN_PATH,
         handler: async (req, res) => {
-          if (rejected(req, res)) return
-          if (req.method !== 'POST') {
+                if (req.method !== 'POST') {
             methodNotAllowed(res, 'POST')
             return
           }
@@ -331,10 +320,10 @@ export function apply(ctx, config = {}) {
     () =>
       ctx.webServer.register({
         kind: 'exact',
+        auth: 'required',
         path: '/_android/export-file',
         handler: async (req, res) => {
-          if (rejected(req, res)) return
-          if (req.method !== 'POST') { methodNotAllowed(res, 'POST'); return }
+                if (req.method !== 'POST') { methodNotAllowed(res, 'POST'); return }
           let text
           try {
             text = await readBoundedBody(req)
@@ -362,10 +351,10 @@ export function apply(ctx, config = {}) {
     () =>
       ctx.webServer.register({
         kind: 'exact',
+        auth: 'required',
         path: '/_android/pick-file',
         handler: async (req, res) => {
-          if (rejected(req, res)) return
-          if (req.method !== 'POST') { methodNotAllowed(res, 'POST'); return }
+                if (req.method !== 'POST') { methodNotAllowed(res, 'POST'); return }
           let text
           try {
             text = await readBoundedBody(req)

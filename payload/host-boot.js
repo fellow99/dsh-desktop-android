@@ -6,7 +6,7 @@
  *   1) 从运行根解析上游包（`createRequire` 指向 `@deepseek-ai/dsh/package.json`）；
  *   2) `loadProfileDirectory` 载入 `<runRoot>/profiles/android`（用户 patch 来自 `$DSH_HOME/user-patch.yml`）；
  *   3) `runProfile` 启动 Web 应用（`--host 127.0.0.1 --port 0 --no-open`）；
- *   4) 用 `ctx.connection.authenticatedUrl()` 上报带一次性 token 的入口 URL。
+ *   4) 经 `webserver/entry-url` 事件上报带一次性 token 的入口 URL（rc.5 口径）。
  *
  * 失败时不抛给 bootstrap（那会被当作致命错误），而是写 `ready.json` 的失败态。
  * 就绪纪律：`DSH_READY` 日志行只含 {origin,port,pid}，绝不含 token（specs/overall-data-model.md §1）。
@@ -75,14 +75,19 @@ async function start(ctx) {
       return;
     }
     const origin = `http://127.0.0.1:${String(port)}`;
-    const url = hostCtx.connection.authenticatedUrl(origin);
-    const token = new URL(url).searchParams.get('token') || '';
-    if (token === '') {
-      const diagnostic = 'authenticatedUrl 未携带一次性 token';
+    // rc.5：`connection.authenticatedUrl` 已移除；入口 URL 由 web-app 经
+    // `webserver/entry-url` 事件发布（authentication-token 插件把一次性 token
+    // 附加到该 URL）。这里收集事件结果并取第一个带 token 的入口。
+    const entries = [];
+    hostCtx.emit(hostCtx.webServer, 'webserver/entry-url', origin, entries);
+    const url = entries.find((entry) => entry && typeof entry.url === 'string' && new URL(entry.url).searchParams.has('token'))?.url;
+    if (typeof url !== 'string') {
+      const diagnostic = 'webserver/entry-url 未返回带 token 的入口 URL（authentication-token 未挂载？）';
       log(`host: ${diagnostic}`);
       writeReady({ phase: 'failed', diagnostic, shims: shims.map((s) => s.marker), probes, cli: cliProbes });
       return;
     }
+    const token = new URL(url).searchParams.get('token') || '';
 
     writeReady({
       phase: 'ready',

@@ -10,7 +10,7 @@
  * Contract:
  * - config is exactly `{ enabled }`, default `false` (bundle row
  *   `facts-android`); when false the plugin registers nothing;
- * - every request goes through `ctx.connection.requestRejection(req)` first —
+ * - route registration uses `auth: 'required'` (rc.5 removed connection.requestRejection) —
  *   the same cookie/Host fence as the rest of the web UI (401/403);
  * - the payload is a snapshot of runtime facts, and NEVER a token: only
  *   non-sensitive `DSH_ANDROID_*` entries are exposed, plus an explicit
@@ -285,22 +285,13 @@ export function apply(ctx, config = {}) {
     }
     return
   }
-  const connection = ctx.connection
-  if (connection === undefined || typeof connection.requestRejection !== 'function') {
-    throw new Error('facts-android: ctx.connection.requestRejection is required to authenticate the diagnostics endpoint')
-  }
   ctx.effect(
     () =>
       ctx.webServer.register({
         kind: 'exact',
+        auth: 'required',
         path: FACTS_PATH,
         handler: (req, res) => {
-          const rejection = connection.requestRejection(req)
-          if (rejection !== undefined) {
-            res.statusCode = rejection
-            res.end()
-            return
-          }
           if (req.method !== 'GET') {
             res.statusCode = 405
             res.setHeader('allow', 'GET')

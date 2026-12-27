@@ -147,3 +147,15 @@
 
 - id: ui-brand-official
   disabled: true
+
+# ── Android 壳自管入口/日志：入口 URL 由 payload/host-boot 经 webserver/entry-url
+#    收集（写 ready.json），不打印 URL、不弹系统浏览器（MainActivity 直接加载）。
+- id: web-runtime
+  config:
+    printUrl: false
+    openBrowser: false
+
+# ── 会话溢出落盘：上游默认用 OS 临时目录（/tmp 不可写），改为应用可写目录 ──────
+- id: spill-local
+  config:
+    root: !!js (process.env.TMPDIR || '') + '/dsh-spill'

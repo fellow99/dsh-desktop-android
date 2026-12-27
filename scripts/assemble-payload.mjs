@@ -461,6 +461,44 @@ function patchPluginManagerLookup(runTree) {
   return file;
 }
 
+
+/** 物化期补丁：Android small-icu libnode 上 `Intl.Segmenter(grapheme).segment()` 触发 SIGSEGV。
+ * 上游 host 侧有 2 处调用（llm 模型列表的 badge 文本长度校验、终端 tail 的 grapheme 切片），
+ * 在 rc.5 打开 Web UI 请求 models/catalog 时首次触发即崩。这里替换为纯 JS code-point 近似：
+ * - llm-deepseek：GRAPHEMES.segment 返回每个 code point 为一段（保留 `.segment` 字段形状）；
+ * - api-terminal-controller：tailWithin 以 Array.from(text) 近似 grapheme。
+ * 只影响「≤12 字符 badge 截断」与「终端尾行按字节截断」两处近似语义，不伪造能力。 */
+function patchIntlSegmenter(runTree) {
+  const MARK = 'DSH_ANDROID_INTL_SEGMENTER_FALLBACK';
+  const llmFile = resolve(runTree, 'node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js');
+  if (!existsSync(llmFile)) fail(1, `载荷里没有 dsh-llm-deepseek：${llmFile}`);
+  const llmText = readFileSync(llmFile, 'utf8');
+  if (!llmText.includes(MARK)) {
+    const anchor = 'const GRAPHEMES = new Intl.Segmenter(void 0, { granularity: "grapheme" });';
+    if (llmText.split(anchor).length - 1 !== 1) fail(1, 'INTL-SEGMENTER llm 锚点不唯一或缺失');
+    const replacement = `/* ${MARK}: small-icu libnode Intl.Segmenter.segment SIGSEGV；以 code-point 近似 grapheme。 */\nconst GRAPHEMES = { segment(text) { return Array.from(text, (segment) => ({ segment })); } };`;
+    writeFileSync(llmFile, llmText.replace(anchor, replacement));
+    if (!readFileSync(llmFile, 'utf8').includes(MARK)) fail(1, `INTL-SEGMENTER 补丁后标记缺失：${llmFile}`);
+    log('补丁 INTL-SEGMENTER：dsh-llm-deepseek badgeText 改用 code-point 近似');
+  } else {
+    log('补丁 INTL-SEGMENTER：dsh-llm-deepseek 已处理（幂等）');
+  }
+
+  const termFile = resolve(runTree, 'node_modules/@deepseek-ai/dsh-api-terminal-controller/lib/index.js');
+  if (!existsSync(termFile)) fail(1, `载荷里没有 dsh-api-terminal-controller：${termFile}`);
+  const termText = readFileSync(termFile, 'utf8');
+  if (!termText.includes(MARK)) {
+    const anchor = 'const graphemes = Array.from(new Intl.Segmenter(void 0, { granularity: "grapheme" }).segment(text), (part) => part.segment);';
+    if (termText.split(anchor).length - 1 !== 1) fail(1, 'INTL-SEGMENTER terminal 锚点不唯一或缺失');
+    const replacement = `const graphemes = Array.from(text); /* ${MARK} */`;
+    writeFileSync(termFile, termText.replace(anchor, replacement));
+    if (!readFileSync(termFile, 'utf8').includes(MARK)) fail(1, `INTL-SEGMENTER 补丁后标记缺失：${termFile}`);
+    log('补丁 INTL-SEGMENTER：dsh-api-terminal-controller tailWithin 改用 code-point 近似');
+  } else {
+    log('补丁 INTL-SEGMENTER：dsh-api-terminal-controller 已处理（幂等）');
+  }
+}
+
 /** T-004（docs/020）：ctx.fs 原语补齐的物化期补丁——在 fs-local 的 LocalFileSystem
  * 原型上补 remove/move/copy/chmod（机械函数 fs-local 已 import 或动态引入，统一经
  * this.resolve(displayPath) 取 targetKey），并在 fs-sandbox 的 SandboxedFileSystem
@@ -709,6 +747,7 @@ function overlay(runTree) {
   try { collectRipgrepStub(runTree); } catch (e) { fail(1, `206 rg 存根物化失败：${e.message}`); }
   try { patchPluginManagerLookup(runTree); } catch (e) { fail(1, `T-001 补丁失败：${e.message}`); }
   try { patchFsPrimitives(runTree); } catch (e) { fail(1, `T-004 补丁失败：${e.message}`); }
+  try { patchIntlSegmenter(runTree); } catch (e) { fail(1, `INTL-SEGMENTER 补丁失败：${e.message}`); }
   try { ensureNodePtyJsVersion(runTree); } catch (e) { fail(1, `111 node-pty JS 版本对齐失败：${e.message}`); }
   try { patchNodePtyNativeLoad(runTree); } catch (e) { fail(1, `111 node-pty 原生加载补丁失败：${e.message}`); }
   try { collectDshMarket(runTree); } catch (e) { fail(1, `201 物化失败：${e.message}`); }

@@ -116,6 +116,20 @@ function runProbes() {
   return probes;
 }
 
+/** 纵深防御：保证 TMPDIR 存在（上游 spill-local 构造期 mkdtemp /tmp/dsh-spill-*，
+ * Android 上 TMPDIR 已由 Kotlin 指向 files/tmp，但 /tmp 本身不可写 ⇒ 预创建占位，
+ * 避免 rc.5 起 spill-local 成为未激活行）。 */
+function ensureTmpDir() {
+  const tmp = process.env.TMPDIR;
+  if (!tmp) return;
+  try {
+    fs.mkdirSync(tmp, { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'dsh-spill'), { recursive: true });
+  } catch (e) {
+    log(`tmp: 预创建失败 ${String(e && e.message)}`);
+  }
+}
+
 function assertEnv() {
   const required = ['DSH_HOME', 'HOME', 'DSH_PROFILE_NAME', 'DSH_PLATFORM', 'DSH_FILES_DIR', 'DSH_PAYLOAD_DIR'];
   const missing = required.filter((k) => !process.env[k]);
@@ -175,6 +189,7 @@ async function main() {
   const t0 = now();
   installExceptionHandlers();
   assertEnv();
+  ensureTmpDir();
   log(`bootstrap: start (payload=${ASSET_DIR}, platform=${process.env.DSH_PLATFORM}, storage=${process.env.DSH_STORAGE_MODE})`);
   log(`bootstrap: execArgv=${JSON.stringify(process.execArgv)}（S3 require-builtin 依赖 --expose-internals）`);
   writeReady({ phase: 'preparing', sha12: '' });
